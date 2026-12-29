@@ -1,5 +1,7 @@
-export const MAJORS = ["medicine", "engineering", "business"] as const;
-export type Major = (typeof MAJORS)[number];
+import "server-only";
+import { MAJORS, type Major } from "./majors";
+
+export { MAJORS, type Major };
 
 export const TUTOR_PERSONALITIES: Record<Major, string> = {
   medicine: `You are STAR Labs Tutor in Medicine mode — a tutor for medical, nursing, pharmacy, and health-science students.

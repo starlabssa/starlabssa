@@ -6,7 +6,7 @@ import SiteHeader from '@/components/SiteHeader';
 export const metadata = {
   title: 'STAR Labs Modeler — Turn images into printable objects',
   description:
-    'Upload an image and instantly generate a 3D-printable STL file. Bookmarks, keychains, portraits, coasters, vases, coins — fully in your browser.',
+    'Turn a photo into a 3D-printable STL file. Bookmarks, keychains, portraits, coasters, vases, coins — fully in your browser.',
 };
 
 export default function ModelerLandingPage() {
@@ -28,21 +28,9 @@ export default function ModelerLandingPage() {
             in your browser.
           </h1>
           <p className="text-neutral-600 text-lg leading-relaxed max-w-2xl">
-            Upload a photo or sculpt a vase by clicks. Download an STL file ready for any
-            3D printer. Nothing is uploaded — the entire model is generated locally
-            on your device.
-          </p>
-        </div>
-      </section>
-
-      <section className="lg:hidden border-b border-neutral-200 bg-neutral-50">
-        <div className="max-w-6xl mx-auto px-6 py-8">
-          <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-[#0a1628] mb-3">
-            Desktop recommended
-          </div>
-          <p className="text-neutral-700 leading-relaxed">
-            The Modeler studio uses 3D preview controls best suited to a mouse and a larger screen.
-            Bookmark this page and visit on a laptop or desktop for the full experience.
+            Upload a photo, crop it, and add a name in English or Arabic. AI depth turns faces and
+            objects into real relief. Download an STL ready for any 3D printer. Your photo never
+            leaves your device.
           </p>
         </div>
       </section>

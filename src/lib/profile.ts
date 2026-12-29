@@ -32,7 +32,7 @@ export async function getOrCreateProfile(): Promise<Profile | null> {
 
   const { data: inserted, error: insertError } = await supabaseAdmin
     .from("profiles")
-    .insert({ clerk_user_id: user.id, email })
+    .upsert({ clerk_user_id: user.id, email }, { onConflict: "clerk_user_id" })
     .select("*")
     .single();
 

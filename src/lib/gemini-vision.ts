@@ -2,15 +2,15 @@
 // Server-only helper. Calls Google Gemini's vision model to transcribe/describe
 // an image so the description can be fed into the existing DeepSeek tutor flow.
 //
-// Model: gemini-3.5-flash (current stable multimodal model; supports inline
+// Model: gemini-3.6-flash (Google's named successor to 3.5-flash; supports inline
 // base64 image input via the generateContent REST endpoint).
 // Docs: https://ai.google.dev/gemini-api/docs/vision
 
 import type { Major } from "@/lib/tutor-personalities";
 
-const GEMINI_MODEL = "gemini-3.5-flash";
+const GEMINI_MODEL = process.env.VISION_MODEL || "gemini-3.6-flash";
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
-const TIMEOUT_MS = 15_000;
+const TIMEOUT_MS = 30_000;
 
 export const SUPPORTED_IMAGE_MIME_TYPES = [
   "image/jpeg",

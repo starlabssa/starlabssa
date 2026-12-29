@@ -3,4 +3,18 @@
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-fraunces), Georgia, serif;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid #0a1628;
+    outline-offset: 2px;
+  }
+}
+
+/* Equations read left to right, inside Arabic sentences too. */
+.katex {
+  direction: ltr;
+  unicode-bidi: isolate;
 }

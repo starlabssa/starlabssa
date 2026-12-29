@@ -129,7 +129,7 @@ export default function Home() {
                 Our Tools
               </div>
               <h2 className="font-serif text-3xl lg:text-4xl text-black leading-tight">
-                Built in-house. Free to use.
+                Built in-house. Free to start.
               </h2>
             </div>
             <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">

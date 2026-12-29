@@ -10,10 +10,11 @@ export async function GET() {
     .from("conversations")
     .select("id, major, title, created_at, updated_at")
     .eq("clerk_user_id", userId)
-    .order("updated_at", { ascending: false });
+    .order("updated_at", { ascending: false })
+    .limit(100);
   if (error) {
     return Response.json(
-      { error: "Failed to load conversations", detail: error.message },
+      { error: "Failed to load conversations" },
       { status: 500 }
     );
   }

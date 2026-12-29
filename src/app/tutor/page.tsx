@@ -12,7 +12,8 @@ import {
 import Link from 'next/link';
 import SiteHeader from '@/components/SiteHeader';
 import TutorMarkdown from '@/components/TutorMarkdown';
-import { MAJORS, type Major } from '@/lib/tutor-personalities';
+import { MAJORS, type Major } from '@/lib/majors';
+import { MODES, MODE_LABELS, type Mode } from '@/lib/tutor-modes';
 
 type ChatMessage = {
   role: 'user' | 'assistant';
@@ -21,26 +22,29 @@ type ChatMessage = {
 };
 
 type AttachedImage = {
-  file: File;
+  name: string;
   previewUrl: string;
   dataBase64: string;
-  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
 };
 
-const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => {
-      const result = reader.result as string;
-      const comma = result.indexOf(',');
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.readAsDataURL(file);
-  });
+/**
+ * Shrink a photo in the browser. Phone photos are 3-12 MB and the server accepts
+ * 4.5 MB per request; 1600 px is plenty to read handwriting.
+ */
+async function shrinkImage(file: File): Promise<{ dataBase64: string; previewUrl: string }> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const k = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * k);
+  canvas.height = Math.round(bitmap.height * k);
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fff'; // transparent screenshots would turn black as JPEG
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const url = canvas.toDataURL('image/jpeg', 0.85);
+  return { dataBase64: url.slice(url.indexOf(',') + 1), previewUrl: url };
 }
 
 type ConversationSummary = {
@@ -66,8 +70,27 @@ const MAJOR_TAGLINES: Record<Major, string> = {
     'Frameworks-aware, not framework-obsessed. Trade-offs over buzzwords.',
 };
 
+const STARTERS: Record<Major, string[]> = {
+  medicine: [
+    'Explain how beta-blockers lower blood pressure',
+    'What distinguishes Crohn’s disease from ulcerative colitis?',
+    'اشرح لي الدورة القلبية خطوة بخطوة',
+  ],
+  engineering: [
+    'Why does a taller I-beam bend less?',
+    'Derive the thermal efficiency of the Otto cycle',
+    'اشرح لي قانون كيرشوف مع مثال محلول',
+  ],
+  business: [
+    'When is NPV a better guide than IRR?',
+    'Explain price elasticity with numbers',
+    'ما الفرق بين التكاليف الثابتة والمتغيرة؟',
+  ],
+};
+
 type ErrorState =
   | { kind: 'unauthorized' }
+  | { kind: 'limit'; pro: boolean }
   | { kind: 'general'; message: string }
   | null;
 
@@ -89,6 +112,9 @@ export default function TutorPage() {
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<ErrorState>(null);
+  const [mode, setMode] = useState<Mode>('guide');
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const [billing, setBilling] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loadingConversation, setLoadingConversation] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -101,41 +127,15 @@ export default function TutorPage() {
     const file = e.target.files?.[0];
     e.target.value = ''; // allow re-selecting the same file later
     if (!file) return;
-    const isAccepted = (ACCEPTED_IMAGE_TYPES as readonly string[]).includes(file.type);
-    if (!isAccepted) {
-      setError({
-        kind: 'general',
-        message: 'Please attach a JPEG, PNG, or WebP image.',
-      });
-      return;
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      setError({
-        kind: 'general',
-        message: 'Image is too large. Please use an image under 10 MB.',
-      });
-      return;
-    }
     try {
-      const dataBase64 = await fileToBase64(file);
-      if (attachedImage) URL.revokeObjectURL(attachedImage.previewUrl);
-      setAttachedImage({
-        file,
-        previewUrl: URL.createObjectURL(file),
-        dataBase64,
-        mimeType: file.type as AttachedImage['mimeType'],
-      });
+      setAttachedImage({ name: file.name, ...(await shrinkImage(file)) });
       setError(null);
     } catch {
-      setError({
-        kind: 'general',
-        message: 'Could not read that image. Try a different file.',
-      });
+      setError({ kind: 'general', message: 'That image could not be opened. Try a JPEG or PNG.' });
     }
   }
 
   function clearAttachedImage() {
-    if (attachedImage) URL.revokeObjectURL(attachedImage.previewUrl);
     setAttachedImage(null);
   }
 
@@ -150,14 +150,23 @@ export default function TutorPage() {
         }
       })
       .catch(() => {});
+    fetch('/api/usage')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((u) => {
+        if (cancelled || !u) return;
+        setRemaining(u.pro ? null : u.remaining);
+        setBilling(u.billing);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
 
   useEffect(() => {
+    // Follow the answer only while the student is at the bottom, so they can scroll up and read.
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight;
   }, [messages, streaming]);
 
   function resetToPicker() {
@@ -168,7 +177,6 @@ export default function TutorPage() {
     setInput('');
     setStreaming(false);
     setError(null);
-    if (attachedImage) URL.revokeObjectURL(attachedImage.previewUrl);
     setAttachedImage(null);
     setMobileSidebarOpen(false);
   }
@@ -180,7 +188,6 @@ export default function TutorPage() {
     setInput('');
     setStreaming(false);
     setError(null);
-    if (attachedImage) URL.revokeObjectURL(attachedImage.previewUrl);
     setAttachedImage(null);
     setMobileSidebarOpen(false);
   }
@@ -234,23 +241,33 @@ export default function TutorPage() {
     }
   }
 
-  async function sendMessage(e: FormEvent) {
+  function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!major || (!input.trim() && !attachedImage) || streaming) return;
+    void send(input.trim(), attachedImage);
+  }
 
-    const currentImage = attachedImage;
-    const userMsg: ChatMessage = {
-      role: 'user',
-      content: input.trim(),
-      imageUrl: currentImage?.previewUrl,
-    };
-    const outgoing = [...messages, userMsg];
-    setMessages(outgoing);
+  /** Put a failed question back in the box so nothing typed is lost. */
+  function restore(text: string, image: AttachedImage | null) {
+    setMessages((m) => m.slice(0, -2));
+    setInput(text);
+    setAttachedImage(image);
+  }
+
+  async function send(text: string, currentImage: AttachedImage | null) {
+    if (!major || (!text && !currentImage) || streaming) return;
+
+    setMessages((m) => [
+      ...m,
+      { role: 'user', content: text, imageUrl: currentImage?.previewUrl },
+      { role: 'assistant', content: '' },
+    ]);
     setInput('');
-    setAttachedImage(null); // keep the object URL alive — the bubble references it
+    setAttachedImage(null);
     setError(null);
     setStreaming(true);
-    setMessages((m) => [...m, { role: 'assistant', content: '' }]);
+    requestAnimationFrame(() => {
+      if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    });
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -262,33 +279,35 @@ export default function TutorPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           major,
+          mode,
           conversationId,
-          messages: outgoing.map((m) => ({ role: m.role, content: m.content })),
-          ...(currentImage
-            ? {
-                image: {
-                  mimeType: currentImage.mimeType,
-                  dataBase64: currentImage.dataBase64,
-                },
-              }
-            : {}),
+          message: text,
+          ...(currentImage ? { image: { mimeType: 'image/jpeg', dataBase64: currentImage.dataBase64 } } : {}),
         }),
         signal: ctrl.signal,
       });
 
       if (res.status === 401) {
         setError({ kind: 'unauthorized' });
-        setMessages((m) => m.slice(0, -1));
+        restore(text, currentImage);
         return;
       }
       if (!res.ok || !res.body) {
-        setError({
-          kind: 'general',
-          message: `Couldn't reach the tutor (status ${res.status}). Try again in a moment.`,
-        });
-        setMessages((m) => m.slice(0, -1));
+        const info = await res.json().catch(() => null);
+        if (res.status === 429) {
+          setRemaining(0);
+          setError({ kind: 'limit', pro: Boolean(info?.pro) });
+        } else {
+          setError({
+            kind: 'general',
+            message: info?.error ?? 'The tutor could not be reached. Try again in a moment.',
+          });
+        }
+        restore(text, currentImage);
         return;
       }
+      const left = res.headers.get('X-Questions-Left');
+      if (left !== null) setRemaining((r) => (r === null ? null : Number(left)));
 
       const returnedConvId = res.headers.get('X-Conversation-Id');
       if (returnedConvId) {
@@ -298,7 +317,7 @@ export default function TutorPage() {
           const newConv: ConversationSummary = {
             id: returnedConvId,
             major,
-            title: (userMsg.content.trim() || '[Image attached]')
+            title: (text || 'Photo question')
               .split(/\s+/)
               .slice(0, 6)
               .join(' ')
@@ -358,10 +377,14 @@ export default function TutorPage() {
         }
       }
     } catch (err) {
-      if ((err as Error).name === 'AbortError') return;
+      if ((err as Error).name === 'AbortError') {
+        // Stopped before the first word: drop the empty bubble.
+        setMessages((m) => (m.at(-1)?.role === 'assistant' && !m.at(-1)?.content ? m.slice(0, -1) : m));
+        return;
+      }
       setError({
         kind: 'general',
-        message: 'Network error. Check your connection and try again.',
+        message: 'The connection dropped. Check your internet and try again.',
       });
       setMessages((m) =>
         m[m.length - 1]?.role === 'assistant' &&
@@ -370,13 +393,16 @@ export default function TutorPage() {
           : m,
       );
     } finally {
-      setStreaming(false);
-      abortRef.current = null;
+      // A newer request may already be running after a switch of conversation.
+      if (abortRef.current === ctrl) {
+        setStreaming(false);
+        abortRef.current = null;
+      }
     }
   }
 
   return (
-    <main className="min-h-screen bg-white text-black flex flex-col">
+    <main className={`bg-white text-black flex flex-col ${major === null ? 'min-h-screen' : 'h-dvh'}`}>
       <SiteHeader />
       {major === null ? (
         <PickerScreen onPick={setMajor} />
@@ -393,7 +419,13 @@ export default function TutorPage() {
           conversations={conversations}
           mobileSidebarOpen={mobileSidebarOpen}
           setMobileSidebarOpen={setMobileSidebarOpen}
-          onSubmit={sendMessage}
+          onSubmit={onSubmit}
+          onAsk={(q) => void send(q, null)}
+          onStop={() => abortRef.current?.abort()}
+          mode={mode}
+          setMode={setMode}
+          remaining={remaining}
+          billing={billing}
           onChangeMajor={resetToPicker}
           onNewConversation={startNewConversation}
           onLoadConversation={loadConversation}
@@ -484,6 +516,12 @@ function ChatScreen({
   mobileSidebarOpen,
   setMobileSidebarOpen,
   onSubmit,
+  onAsk,
+  onStop,
+  mode,
+  setMode,
+  remaining,
+  billing,
   onChangeMajor,
   onNewConversation,
   onLoadConversation,
@@ -506,6 +544,12 @@ function ChatScreen({
   mobileSidebarOpen: boolean;
   setMobileSidebarOpen: (b: boolean) => void;
   onSubmit: (e: FormEvent) => void;
+  onAsk: (question: string) => void;
+  onStop: () => void;
+  mode: Mode;
+  setMode: (m: Mode) => void;
+  remaining: number | null;
+  billing: boolean;
   onChangeMajor: () => void;
   onNewConversation: () => void;
   onLoadConversation: (c: ConversationSummary) => void;
@@ -565,9 +609,22 @@ function ChatScreen({
                 <p className="font-serif text-2xl text-black mb-3">
                   Ask your first question.
                 </p>
-                <p className="text-neutral-600 text-sm">
-                  A concept, a problem, or an exam topic — whatever you&apos;re working on.
+                <p className="text-neutral-600 text-sm mb-8">
+                  Type it in English or Arabic, or photograph the problem.
                 </p>
+                <div className="flex flex-col gap-2 max-w-md mx-auto">
+                  {STARTERS[major].map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      dir="auto"
+                      onClick={() => onAsk(q)}
+                      className="border border-neutral-300 px-4 py-3 text-sm text-start text-black hover:border-[#0a1628] hover:bg-neutral-50 transition-colors"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -582,7 +639,7 @@ function ChatScreen({
                   className={
                     m.role === 'user'
                       ? 'max-w-[80%] bg-[#0a1628] text-white px-5 py-3 rounded-2xl rounded-br-md'
-                      : 'max-w-[85%] text-black'
+                      : 'w-full min-w-0 text-black'
                   }
                 >
                   <div
@@ -604,17 +661,20 @@ function ChatScreen({
                         />
                       )}
                       {m.content && (
-                        <div className="whitespace-pre-wrap leading-relaxed text-[15px]">
+                        <div dir="auto" className="whitespace-pre-wrap leading-relaxed text-[15px]">
                           {m.content}
                         </div>
                       )}
                     </>
                   ) : (
-                    <div className="text-[15px]">
+                    <div dir="auto" className="text-[15px]">
                       {m.content ? (
-                        <TutorMarkdown content={m.content} />
+                        <>
+                          <TutorMarkdown content={m.content} />
+                          {!(streaming && i === messages.length - 1) && <CopyButton text={m.content} />}
+                        </>
                       ) : streaming && i === messages.length - 1 ? (
-                        <span className="text-neutral-400">…</span>
+                        <span className="text-neutral-600 text-sm">Thinking…</span>
                       ) : null}
                     </div>
                   )}
@@ -639,6 +699,20 @@ function ChatScreen({
               </div>
             )}
 
+            {error?.kind === 'limit' && (
+              <div role="alert" className="border border-neutral-300 bg-neutral-50 px-5 py-4">
+                <h2 className="font-serif text-lg text-black mb-1">You have used today&apos;s questions</h2>
+                <p className="text-sm text-neutral-700 mb-3">
+                  Your allowance resets at midnight, Riyadh time. Your question is still in the box below.
+                </p>
+                {billing && !error.pro && (
+                  <Link href="/pricing" className="inline-block text-sm text-white bg-[#0a1628] px-4 py-2 hover:opacity-90">
+                    See study passes
+                  </Link>
+                )}
+              </div>
+            )}
+
             {error?.kind === 'general' && (
               <div className="border border-neutral-200 bg-neutral-50 px-5 py-4">
                 <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0a1628] mb-2">
@@ -660,7 +734,7 @@ function ChatScreen({
                   className="h-12 w-12 object-cover"
                 />
                 <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 truncate max-w-[200px]">
-                  {attachedImage.file.name}
+                  {attachedImage.name}
                 </span>
                 <button
                   type="button"
@@ -672,11 +746,34 @@ function ChatScreen({
                 </button>
               </div>
             )}
-            <div className="flex gap-3">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-2 mb-3" role="group" aria-label="How the tutor should help">
+              {MODES.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={mode === m}
+                  title={MODE_LABELS[m].hint}
+                  onClick={() => setMode(m)}
+                  className={`border px-3 py-1.5 text-xs transition-colors ${
+                    mode === m
+                      ? 'border-[#0a1628] bg-[#0a1628] text-white'
+                      : 'border-neutral-300 text-neutral-700 hover:border-[#0a1628]'
+                  }`}
+                >
+                  {MODE_LABELS[m].name}
+                </button>
+              ))}
+              {remaining !== null && (
+                <span className="text-xs text-neutral-600 sm:ml-auto tabular-nums">
+                  {remaining} {remaining === 1 ? 'question' : 'questions'} left today
+                </span>
+              )}
+            </div>
+            <div className="flex gap-2 sm:gap-3 items-end">
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/*"
                 onChange={onAttachImage}
                 className="hidden"
               />
@@ -686,25 +783,45 @@ function ChatScreen({
                 disabled={streaming || loadingConversation}
                 aria-label="Attach image"
                 title="Attach an image"
-                className="border border-neutral-300 px-3 py-3 text-neutral-600 hover:text-[#0a1628] hover:border-[#0a1628] transition disabled:opacity-40 disabled:cursor-not-allowed font-mono text-[10px] uppercase tracking-[0.2em] shrink-0"
+                className="border border-neutral-300 px-3 sm:px-4 h-[50px] text-sm text-neutral-700 hover:text-[#0a1628] hover:border-[#0a1628] transition disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
               >
-                + Image
+                Photo
               </button>
-              <input
-                type="text"
+              <textarea
                 value={input}
+                dir="auto"
+                rows={Math.min(6, Math.max(1, input.split('\n').length))}
+                maxLength={8000}
+                aria-label="Your question"
                 onChange={(e) => setInput(e.target.value)}
-                placeholder={attachedImage ? 'Add a question (optional)…' : 'Ask the tutor…'}
-                disabled={streaming || loadingConversation}
-                className="flex-1 border border-neutral-300 px-4 py-3 text-black placeholder-neutral-400 focus:outline-none focus:border-[#0a1628] disabled:bg-neutral-100 disabled:cursor-not-allowed"
+                onKeyDown={(e) => {
+                  // Enter sends, Shift+Enter breaks the line. isComposing: mid-word in an input method.
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                placeholder={attachedImage ? 'Add a question (optional)' : 'Ask the tutor'}
+                disabled={loadingConversation}
+                className="flex-1 min-w-0 resize-none border border-neutral-300 px-4 py-3 text-base leading-6 text-black placeholder-neutral-500 focus:outline-none focus:border-[#0a1628] disabled:bg-neutral-100"
               />
-              <button
-                type="submit"
-                disabled={streaming || loadingConversation || (!input.trim() && !attachedImage)}
-                className="bg-[#0a1628] text-white font-mono text-[10px] uppercase tracking-[0.2em] px-6 py-3 hover:opacity-90 transition disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {streaming ? 'Sending…' : 'Send'}
-              </button>
+              {streaming ? (
+                <button
+                  type="button"
+                  onClick={onStop}
+                  className="border border-[#0a1628] text-[#0a1628] text-sm px-5 h-[50px] hover:bg-neutral-50"
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={loadingConversation || (!input.trim() && !attachedImage)}
+                  className="bg-[#0a1628] text-white text-sm px-5 h-[50px] hover:opacity-90 transition disabled:bg-neutral-300 disabled:cursor-not-allowed"
+                >
+                  Ask
+                </button>
+              )}
             </div>
           </div>
         </form>
@@ -813,7 +930,7 @@ function Sidebar({
                     type="button"
                     onClick={() => onDeleteConversation(c.id)}
                     aria-label="Delete conversation"
-                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-neutral-400 hover:text-[#0a1628] transition px-3 py-4"
+                    className="lg:opacity-0 group-hover:opacity-100 focus:opacity-100 text-neutral-500 hover:text-[#0a1628] transition px-3 py-4"
                   >
                     ×
                   </button>
@@ -824,5 +941,26 @@ function Sidebar({
         )}
       </div>
     </aside>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        navigator.clipboard.writeText(text).then(
+          () => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          },
+          () => {},
+        )
+      }
+      className="mt-3 text-xs text-neutral-600 hover:text-[#0a1628] underline underline-offset-4"
+    >
+      {copied ? 'Copied' : 'Copy'}
+    </button>
   );
 }

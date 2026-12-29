@@ -1,5 +1,5 @@
 /**
- * STAR Labs Modeler — Binary STL writer
+ * STAR Labs Modeler: binary STL writer
  *
  * Binary STL format:
  *   - 80-byte header (ignored, conventionally blank or contains source app)

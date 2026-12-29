@@ -36,10 +36,10 @@ export default function TutorMarkdown({ content }: { content: string }) {
         ),
         p: ({ children }) => <p className="leading-relaxed mb-3 last:mb-0">{children}</p>,
         ul: ({ children }) => (
-          <ul className="list-disc pl-5 mb-3 space-y-1 marker:text-[#0a1628]">{children}</ul>
+          <ul className="list-disc ps-5 mb-3 space-y-1 marker:text-[#0a1628]">{children}</ul>
         ),
         ol: ({ children }) => (
-          <ol className="list-decimal pl-5 mb-3 space-y-1 marker:text-[#0a1628]">{children}</ol>
+          <ol className="list-decimal ps-5 mb-3 space-y-1 marker:text-[#0a1628]">{children}</ol>
         ),
         li: ({ children }) => <li className="leading-relaxed">{children}</li>,
         strong: ({ children }) => <strong className="font-semibold text-black">{children}</strong>,
@@ -59,7 +59,7 @@ export default function TutorMarkdown({ content }: { content: string }) {
           if (isBlock) {
             return (
               <code
-                className={`${className} block bg-neutral-50 border border-neutral-200 p-4 text-[13px] font-mono leading-relaxed overflow-x-auto`}
+                className={`${className} block text-left [direction:ltr] bg-neutral-50 border border-neutral-200 p-4 text-[13px] font-mono leading-relaxed overflow-x-auto`}
               >
                 {children}
               </code>
@@ -73,7 +73,7 @@ export default function TutorMarkdown({ content }: { content: string }) {
         },
         pre: ({ children }) => <pre className="mb-3 overflow-x-auto">{children}</pre>,
         blockquote: ({ children }) => (
-          <blockquote className="border-l-2 border-[#0a1628] pl-4 my-3 text-neutral-700 italic">
+          <blockquote className="border-s-2 border-[#0a1628] ps-4 my-3 text-neutral-700 italic">
             {children}
           </blockquote>
         ),
@@ -86,7 +86,7 @@ export default function TutorMarkdown({ content }: { content: string }) {
           <thead className="border-b border-neutral-300">{children}</thead>
         ),
         th: ({ children }) => (
-          <th className="text-left font-mono text-[10px] uppercase tracking-[0.2em] text-[#0a1628] py-2 px-3">
+          <th className="text-start font-mono text-[10px] uppercase tracking-[0.2em] text-[#0a1628] py-2 px-3">
             {children}
           </th>
         ),

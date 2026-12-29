@@ -1,4 +1,5 @@
 import { auth } from "@clerk/nextjs/server";
+import { withoutImageNote } from "@/lib/image-note";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -10,7 +11,7 @@ async function verifyOwnership(conversationId: string, userId: string) {
     .eq("id", conversationId)
     .eq("clerk_user_id", userId)
     .maybeSingle();
-  if (error) return { ok: false as const, status: 500, detail: error.message };
+  if (error) return { ok: false as const, status: 500 };
   if (!data) return { ok: false as const, status: 404 };
   return { ok: true as const };
 }
@@ -35,11 +36,11 @@ export async function GET(_req: Request, ctx: Ctx) {
     .order("created_at", { ascending: true });
   if (error) {
     return Response.json(
-      { error: "Failed to load messages", detail: error.message },
+      { error: "Failed to load messages" },
       { status: 500 }
     );
   }
-  return Response.json({ messages: data ?? [] });
+  return Response.json({ messages: (data ?? []).map((m) => (m.role === "user" ? { ...m, content: withoutImageNote(m.content) } : m)) });
 }
 
 export async function DELETE(_req: Request, ctx: Ctx) {
@@ -61,7 +62,7 @@ export async function DELETE(_req: Request, ctx: Ctx) {
     .eq("id", id);
   if (error) {
     return Response.json(
-      { error: "Failed to delete", detail: error.message },
+      { error: "Failed to delete" },
       { status: 500 }
     );
   }
