@@ -27,6 +27,7 @@ create table if not exists public.payments (
 create index if not exists idx_payments_user on public.payments (clerk_user_id, created_at desc);
 alter table public.payments enable row level security;
 revoke all on public.payments from anon, authenticated;
+grant select, insert, update, delete on public.payments to service_role;
 
 -- 3. Count one question against the daily limit. Atomic, so parallel requests
 --    cannot slip past it. Returns the new count, or -1 when the limit is reached.
