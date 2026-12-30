@@ -7,12 +7,7 @@ import { getOrCreateProfile } from "@/lib/profile";
 import { takeQuestion } from "@/lib/usage";
 import { withImageNote } from "@/lib/image-note";
 import { MODES, MODE_PROMPTS, SHARED_RULES } from "@/lib/tutor-modes";
-import {
-  transcribeImage,
-  GeminiVisionError,
-  SUPPORTED_IMAGE_MIME_TYPES,
-  type SupportedImageMimeType,
-} from "@/lib/gemini-vision";
+import { SUPPORTED_IMAGE_MIME_TYPES, describeImage } from "@/lib/vision";
 
 // The page shrinks photos before sending; Vercel rejects request bodies over 4.5 MB.
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
@@ -126,33 +121,8 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "Daily limit reached", pro: quota.pro }, { status: 429 });
   }
 
-  // Turn an attached photo into text. The transcription is stored with the message,
-  // so follow-ups like "now do part b" still know what the photo showed.
-  let imageDescription: string | null = null;
-  if (parsed.data.image) {
-    try {
-      imageDescription = await transcribeImage({
-        dataBase64: parsed.data.image.dataBase64,
-        mimeType: parsed.data.image.mimeType as SupportedImageMimeType,
-        userText: message,
-        major,
-      });
-    } catch (err) {
-      const detail =
-        err instanceof GeminiVisionError ? err.detail ?? err.message : String(err);
-      console.error("[tutor] gemini-vision failed:", detail);
-      await quota.refund();
-      return Response.json(
-        {
-          error:
-            "Couldn't read your image. Try a clearer photo, or send the question as text.",
-        },
-        { status: 502 }
-      );
-    }
-  }
-
-  const userContent = imageDescription ? withImageNote(message, imageDescription) : message;
+  const image = parsed.data.image;
+  const imageUrl = image ? `data:${image.mimeType};base64,${image.dataBase64}` : null;
 
   // New conversation: ensure profile + create row
   if (!conversationId) {
@@ -191,15 +161,22 @@ export async function POST(req: NextRequest) {
   }
 
   // Persist user message
-  const { error: insUserErr } = await supabaseAdmin.from("messages").insert({
-    conversation_id: finalConversationId,
-    role: "user",
-    content: userContent,
-  });
+  const { data: userRow, error: insUserErr } = await supabaseAdmin
+    .from("messages")
+    .insert({
+      conversation_id: finalConversationId,
+      role: "user",
+      content: imageUrl ? withImageNote(message, "(not available)") : message,
+    })
+    .select("id")
+    .single();
   if (insUserErr) {
     await quota.refund();
     return serverError("save message", insUserErr.message);
   }
+
+  // Runs beside the answer, so it adds no waiting. Stored when the answer is done.
+  const description = imageUrl ? describeImage(AI_PROVIDER, apiKey, imageUrl) : null;
 
   // Call DeepSeek
   let upstream: Response;
@@ -218,7 +195,15 @@ export async function POST(req: NextRequest) {
         messages: [
           { role: "system", content: systemPrompt },
           ...history,
-          { role: "user", content: userContent },
+          {
+            role: "user",
+            content: imageUrl
+              ? [
+                  { type: "image_url", image_url: { url: imageUrl } },
+                  { type: "text", text: message || "Help me with what is in this photo." },
+                ]
+              : message,
+          },
         ],
       }),
     });
@@ -245,6 +230,10 @@ export async function POST(req: NextRequest) {
   const save = async () => {
     if (saved) return;
     saved = true;
+    const note = await description;
+    if (note && userRow) {
+      await supabaseAdmin.from("messages").update({ content: withImageNote(message, note) }).eq("id", userRow.id);
+    }
     if (!assistantText) return quota.refund();
     const { error } = await supabaseAdmin
       .from("messages")
