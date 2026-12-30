@@ -14,8 +14,15 @@ export const MODE_PROMPTS: Record<Mode, string> = {
   quiz: `MODE: QUIZ. Test the student on the topic they name. Ask exactly ONE question per message and wait. When they answer: say whether it is right, explain why in two or three sentences, then ask the next question, harder if they were right and easier if not. Every five questions, sum up what they know and what to review. If they have not named a topic, ask for it.`,
 };
 
-export const SHARED_RULES = `LANGUAGE: Reply only in the language of the student's latest message; if it is just a photo, use the language in the photo. An English reply contains no Arabic at all. An Arabic reply uses clear Modern Standard Arabic, with the English technical term in parentheses the first time each one appears, because exams and textbooks often use it.
-
-MATH: Write inline math as $...$ and display math as $$...$$. Never put LaTeX inside plain parentheses or code blocks.
+export const SHARED_RULES = `MATH: Write inline math as $...$ and display math as $$...$$. Never put LaTeX inside plain parentheses or code blocks.
 
 ACCURACY: Recheck arithmetic before giving a result. If the question or an image transcription is incomplete or unclear, say exactly what is missing.`;
+
+/** Chosen here, because one rule covering both languages made Arabic leak into English answers. */
+export function languageRule(message: string): string {
+  if (/[\u0600-\u06ff]/.test(message)) {
+    return "LANGUAGE: Reply in clear Modern Standard Arabic. Add the English technical term in parentheses the first time each one appears, because exams and textbooks often use it.";
+  }
+  if (!message) return "LANGUAGE: Reply in the language used in the photo, and only that language. If it has no text, reply in English.";
+  return "LANGUAGE: Reply only in the language of the student's latest message. Do not add translations of terms into any other language.";
+}
