@@ -6,14 +6,12 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getOrCreateProfile } from "@/lib/profile";
 import { takeQuestion } from "@/lib/usage";
 import { withImageNote } from "@/lib/image-note";
-import { MODES, MODE_PROMPTS, SHARED_RULES, languageRule } from "@/lib/tutor-modes";
+import { MODES, MODE_PROMPTS, SHARED_RULES, languageRule, todayLine, trimHistory } from "@/lib/tutor-modes";
 import { SUPPORTED_IMAGE_MIME_TYPES, describeImage } from "@/lib/vision";
 
 // The page shrinks photos before sending; Vercel rejects request bodies over 4.5 MB.
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const MAX_MESSAGE_CHARS = 8_000;
-/** Older turns are dropped, which bounds what one question can cost. */
-const HISTORY_MESSAGES = 20;
 const MAX_ANSWER_TOKENS = 4_000;
 
 const AI_PROVIDER = {
@@ -77,7 +75,7 @@ export async function POST(req: NextRequest) {
   const { major, mode } = parsed.data;
   const message = parsed.data.message.trim();
   let { conversationId } = parsed.data;
-  const systemPrompt = `${TUTOR_PERSONALITIES[major]}\n\n${SHARED_RULES}\n\n${MODE_PROMPTS[mode]}\n\n${languageRule(message)}`;
+  const systemPrompt = `${TUTOR_PERSONALITIES[major]}\n\n${SHARED_RULES}\n\n${MODE_PROMPTS[mode]}\n\n${languageRule(message)}\n\n${todayLine()}`;
 
   if (message.length > MAX_MESSAGE_CHARS) {
     return Response.json(
@@ -152,12 +150,13 @@ export async function POST(req: NextRequest) {
       .select("role, content")
       .eq("conversation_id", finalConversationId)
       .order("created_at", { ascending: false })
-      .limit(HISTORY_MESSAGES);
+      .limit(1000); // Supabase returns at most this many; newest first keeps the latest turns.
     if (error) {
       await quota.refund();
       return serverError("load history", error.message);
     }
-    history = data.reverse();
+    // Middle turns are dropped, which bounds what one question can cost.
+    history = trimHistory(data.reverse());
   }
 
   // Persist user message

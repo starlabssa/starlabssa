@@ -88,6 +88,32 @@ const STARTERS: Record<Major, string[]> = {
   ],
 };
 
+const LESSONS: Record<Major, string[]> = {
+  medicine: ['Teach me acid-base balance from the basics', 'Teach me how to read an ECG', 'علمني فسيولوجيا الكلية من الصفر'],
+  engineering: [
+    'Teach me eigenvalues. I last did linear algebra two years ago',
+    'Teach me shear and moment diagrams',
+    'علمني قوانين الديناميكا الحرارية من الصفر',
+  ],
+  business: ['Teach me the time value of money', 'Teach me how the three financial statements connect', 'علمني تحليل نقطة التعادل من الصفر'],
+};
+
+/** Remembered in this browser, so a lesson reopens as a lesson. Falls back to Guide me. */
+const modeKey = (id: string) => `tutor-mode:${id}`;
+function savedMode(id: string): Mode {
+  try {
+    const m = localStorage.getItem(modeKey(id));
+    return MODES.find((x) => x === m) ?? 'guide';
+  } catch {
+    return 'guide';
+  }
+}
+function saveMode(id: string, mode: Mode) {
+  try {
+    localStorage.setItem(modeKey(id), mode);
+  } catch {}
+}
+
 type ErrorState =
   | { kind: 'unauthorized' }
   | { kind: 'limit'; pro: boolean }
@@ -112,7 +138,7 @@ export default function TutorPage() {
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<ErrorState>(null);
-  const [mode, setMode] = useState<Mode>('guide');
+  const [mode, setMode] = useState<Mode>('learn');
   const [remaining, setRemaining] = useState<number | null>(null);
   const [billing, setBilling] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -209,6 +235,7 @@ export default function TutorPage() {
       const data = await res.json();
       setMajor(conv.major);
       setConversationId(conv.id);
+      setMode(savedMode(conv.id));
       setMessages(
         (data.messages ?? []).map((m: { role: string; content: string }) => ({
           role: m.role as ChatMessage['role'],
@@ -312,6 +339,7 @@ export default function TutorPage() {
       const returnedConvId = res.headers.get('X-Conversation-Id');
       if (returnedConvId) {
         setConversationId(returnedConvId);
+        saveMode(returnedConvId, mode);
         if (wasNewConversation) {
           const nowIso = new Date().toISOString();
           const newConv: ConversationSummary = {
@@ -607,13 +635,15 @@ function ChatScreen({
             {!loadingConversation && messages.length === 0 && (
               <div className="text-center py-16">
                 <p className="font-serif text-2xl text-black mb-3">
-                  Ask your first question.
+                  {mode === 'learn' ? 'What do you want to learn?' : 'Ask your first question.'}
                 </p>
                 <p className="text-neutral-600 text-sm mb-8">
-                  Type it in English or Arabic, or photograph the problem.
+                  {mode === 'learn'
+                    ? 'Name a topic. Add your exam date or paste your syllabus, and the lesson is planned around it.'
+                    : 'Type it in English or Arabic, or photograph the problem.'}
                 </p>
                 <div className="flex flex-col gap-2 max-w-md mx-auto">
-                  {STARTERS[major].map((q) => (
+                  {(mode === 'learn' ? LESSONS : STARTERS)[major].map((q) => (
                     <button
                       key={q}
                       type="button"
@@ -768,6 +798,7 @@ function ChatScreen({
                   {remaining} {remaining === 1 ? 'question' : 'questions'} left today
                 </span>
               )}
+              <p className="basis-full text-xs text-neutral-600">{MODE_LABELS[mode].hint}</p>
             </div>
             <div className="flex gap-2 sm:gap-3 items-end">
               <input
