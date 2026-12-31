@@ -7,6 +7,9 @@ import { getOrCreateProfile } from "@/lib/profile";
 import { takeQuestion } from "@/lib/usage";
 import { withImageNote } from "@/lib/image-note";
 import { MODES, MODE_PROMPTS, SHARED_RULES, languageRule, todayLine, trimHistory } from "@/lib/tutor-modes";
+import { AI_PROVIDER } from "@/lib/ai-provider";
+import { chapterPrompt } from "@/lib/chapter-prompt";
+import { getChapters, getMaterials, getOwnedChapter } from "@/lib/courses";
 import { SUPPORTED_IMAGE_MIME_TYPES, describeImage } from "@/lib/vision";
 
 // The page shrinks photos before sending; Vercel rejects request bodies over 4.5 MB.
@@ -14,16 +17,12 @@ const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const MAX_MESSAGE_CHARS = 8_000;
 const MAX_ANSWER_TOKENS = 4_000;
 
-const AI_PROVIDER = {
-  baseUrl: "https://api.deepseek.com",
-  model: process.env.TUTOR_MODEL || "deepseek-flash",
-  apiKeyEnv: "DEEPSEEK_API_KEY",
-} as const;
-
 const RequestSchema = z.object({
   major: z.enum(MAJORS),
   mode: z.enum(MODES).default("guide"),
   conversationId: z.string().uuid().nullable(),
+  /** Only for the first message of a chapter; later ones follow the conversation. */
+  chapterId: z.string().uuid().nullish(),
   message: z.string(),
   image: z
     .object({
@@ -72,10 +71,9 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
-  const { major, mode } = parsed.data;
+  const { mode } = parsed.data;
   const message = parsed.data.message.trim();
   let { conversationId } = parsed.data;
-  const systemPrompt = `${TUTOR_PERSONALITIES[major]}\n\n${SHARED_RULES}\n\n${MODE_PROMPTS[mode]}\n\n${languageRule(message)}\n\n${todayLine()}`;
 
   if (message.length > MAX_MESSAGE_CHARS) {
     return Response.json(
@@ -98,16 +96,33 @@ export async function POST(req: NextRequest) {
   }
 
   // Check a continued conversation belongs to this student before spending anything.
+  let chapterId = parsed.data.chapterId ?? null;
   if (conversationId) {
     const { data: owned, error: ownErr } = await supabaseAdmin
       .from("conversations")
-      .select("id")
+      .select("id, chapter_id")
       .eq("id", conversationId)
       .eq("clerk_user_id", userId)
       .maybeSingle();
     if (ownErr) return serverError("ownership check", ownErr.message);
     if (!owned) return Response.json({ error: "Conversation not found" }, { status: 404 });
+    chapterId = owned.chapter_id;
   }
+
+  let inChapter: Awaited<ReturnType<typeof getOwnedChapter>> = null;
+  let courseContext = "";
+  if (chapterId) {
+    try {
+      inChapter = await getOwnedChapter(userId, chapterId);
+      if (!inChapter) return Response.json({ error: "Chapter not found" }, { status: 404 });
+      const [chapters, materials] = await Promise.all([getChapters(inChapter.course.id), getMaterials(inChapter.course.id)]);
+      courseContext = `${chapterPrompt(inChapter.course, inChapter.chapter, chapters, materials, message)}\n\n`;
+    } catch (e) {
+      return serverError("load chapter", e);
+    }
+  }
+  const major = inChapter?.course.major ?? parsed.data.major;
+  const systemPrompt = `${TUTOR_PERSONALITIES[major]}\n\n${SHARED_RULES}\n\n${MODE_PROMPTS[mode]}\n\n${courseContext}${languageRule(message)}\n\n${todayLine()}`;
 
   let quota: Awaited<ReturnType<typeof takeQuestion>>;
   try {
@@ -130,7 +145,8 @@ export async function POST(req: NextRequest) {
       .insert({
         clerk_user_id: userId,
         major,
-        title: titleFromFirstMessage(message || "Photo question"),
+        title: inChapter ? inChapter.chapter.title : titleFromFirstMessage(message || "Photo question"),
+        chapter_id: chapterId,
       })
       .select("id")
       .single();
@@ -139,6 +155,9 @@ export async function POST(req: NextRequest) {
       return serverError("create conversation", convErr?.message);
     }
     conversationId = newConv.id;
+    if (inChapter?.chapter.status === "todo") {
+      await supabaseAdmin.from("chapters").update({ status: "doing" }).eq("id", inChapter.chapter.id);
+    }
   }
   const finalConversationId = conversationId;
 

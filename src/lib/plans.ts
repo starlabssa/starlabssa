@@ -10,3 +10,7 @@ export const PLANS = {
 
 export const CURRENCY = 'SAR';
 export type PlanId = keyof typeof PLANS;
+
+/** Courses in the course hub. */
+export const FREE_COURSES = 1;
+export const PRO_COURSES = 10;

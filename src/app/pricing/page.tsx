@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import SiteHeader from '@/components/SiteHeader';
 import BuyButton from '@/components/BuyButton';
-import { CURRENCY, FREE_DAILY_QUESTIONS, PLANS, PRO_DAILY_QUESTIONS, type PlanId } from '@/lib/plans';
+import { CURRENCY, FREE_COURSES, FREE_DAILY_QUESTIONS, PLANS, PRO_COURSES, PRO_DAILY_QUESTIONS, type PlanId } from '@/lib/plans';
 import { billingEnabled } from '@/lib/tap';
 
 export const metadata = {
@@ -30,7 +30,7 @@ export default function PricingPage() {
             <h2 className="font-serif text-2xl mb-2">Free</h2>
             <p className="text-3xl font-serif mb-6">{CURRENCY} 0</p>
             <p className="text-sm text-neutral-700 leading-relaxed mb-8 flex-1">
-              {FREE_DAILY_QUESTIONS} questions a day, with every tutor, study mode, and photo question.
+              {FREE_DAILY_QUESTIONS} questions a day, with every tutor, study mode, and photo question. {FREE_COURSES} course in the course hub.
             </p>
             <Link href="/tutor" className="block text-center border border-[#0a1628] text-[#0a1628] py-3 text-sm hover:bg-neutral-50">
               Open the tutor
@@ -45,7 +45,7 @@ export default function PricingPage() {
                   {CURRENCY} {p.amount} <span className="text-base font-sans text-neutral-600">for {p.days} days</span>
                 </p>
                 <p className="text-sm text-neutral-700 leading-relaxed mb-8 flex-1">
-                  Up to {PRO_DAILY_QUESTIONS} questions a day. {p.note}
+                  Up to {PRO_DAILY_QUESTIONS} questions a day and {PRO_COURSES} courses. {p.note}
                 </p>
                 {onSale ? (
                   <BuyButton plan={id} label={`Buy ${p.name.toLowerCase()}`} />

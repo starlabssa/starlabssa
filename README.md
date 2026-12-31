@@ -20,6 +20,6 @@ npm run typecheck
 | `NEXT_PUBLIC_SITE_URL` | `https://www.starlabssa.com`, in Production only. Where Tap returns buyers |
 | `TAP_MERCHANT_ID`, `TUTOR_MODEL` | Optional overrides |
 
-Run the SQL in `supabase/migrations` before deploying code that needs it. The tutor will not answer without `20261229_launch.sql`.
+Run the SQL in `supabase/migrations` before deploying code that needs it. The tutor will not answer without `20261229_launch.sql`, or the course hub without `20261231_courses.sql`.
 
 Prices and daily limits: `src/lib/plans.ts`.

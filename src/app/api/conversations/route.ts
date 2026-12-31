@@ -8,7 +8,7 @@ export async function GET() {
   }
   const { data, error } = await supabaseAdmin
     .from("conversations")
-    .select("id, major, title, created_at, updated_at")
+    .select("id, major, title, created_at, updated_at, chapter_id")
     .eq("clerk_user_id", userId)
     .order("updated_at", { ascending: false })
     .limit(100);
